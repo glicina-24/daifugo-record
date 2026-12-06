@@ -1,36 +1,36 @@
-# 実装1: 土台・DB・共通の計算と入力チェック（2026-12-06）
+# 実装2: API（認証・権限、各 API、結合テスト）（2026-12-06）
 
 ## 1. 概要
 
-TypeScript・Vitest・Drizzle によるプロジェクトの土台を作った。その上で、`src/shared` に計算（C-01〜C-05）と入力チェックを、`src/server` に DB スキーマ・マイグレーション・起動時の初期投入・合言葉のハッシュを実装した。
-08 テスト仕様書 2章の単体テストを全ケース実装し、DB の制約・初期投入のテストと合わせて全136件が通った。API・画面・認証 Cookie・バックアップは2件目以降で扱う。
+Hono で API を18本作った（認証・権限、プレイヤー、対戦、配点、ランキング・個人成績・ホーム）。あわせて、起動処理（環境変数の検査 → マイグレーション → 初期投入 → サーバー起動）と `npm run dev` を作った。
+08 テスト仕様書 3章の結合テスト（I-M01〜M07、I-P01・P02、I-S01・S02、I-A01〜A07、I-X01〜X04）と O-02 を実装し、全220件が手元（PGlite）と `pg` ドライバ経由の両方で通った。
+API 仕様は新しく `docs/design/09_API設計書.md` にまとめた。
 
 ## 2. 変更ファイル一覧
 
 | パス | 内容 |
 |---|---|
-| `package.json` / `package-lock.json` | 依存（drizzle-orm, pg, typescript, vitest, drizzle-kit, @electric-sql/pglite ほか）、npm スクリプト |
-| `tsconfig.json` / `vitest.config.ts` / `drizzle.config.ts` / `.gitignore` | 各種設定 |
-| `.github/workflows/ci.yml` | 型チェック＋全テスト（PostgreSQL サービスコンテナ、`TEST_DATABASE_URL`） |
-| `src/shared/titles.ts` | 称号の種類・表示名、`titleFor`（K-25, K-27） |
-| `src/shared/pointRules.ts` | 初期配点 `initialPointTable`（K-26, K-30） |
-| `src/shared/calc.ts` | C-01 `calcMatchResults`（K-28） |
-| `src/shared/period.ts` | C-02 `periodOf` / `shiftPeriod` / `hasNextPeriod` / `isInPeriod` / `periodLabel`（K-32） |
-| `src/shared/streaks.ts` | C-04 `streakOf`（K-35） |
-| `src/shared/stats.ts` | C-03 `computePlayerStats` / `periodSummary` / `matchesInPeriod`（K-33, K-34, K-36, K-41） |
-| `src/shared/ranking.ts` | C-05 `rankPlayers` / `rankByMetric`（K-37〜K-39） |
-| `src/shared/validation/*.ts` | エラーコードとメッセージ、プレイヤー・対戦・配点・合言葉・PIN の入力チェック（07 3章、K-46〜K-50） |
-| `src/server/auth/passphrase.ts` | scrypt による合言葉のハッシュと一定時間比較 |
-| `src/server/db/schema.ts` | Drizzle スキーマ（04 3章の5テーブル） |
-| `src/server/db/client.ts` | DB の共通の型 `Db`、本番用の `createDb` |
-| `src/server/db/migrate.ts` | マイグレーション実行（pg・PGlite） |
-| `src/server/db/init.ts` | 起動時の初期投入（合言葉・3〜8人の配点・`RESET_PASSPHRASE`） |
-| `db/migrations/0000_init.sql`（＋`meta/`） | drizzle-kit で生成したマイグレーション |
-| `tests/helpers/testDb.ts` | テスト用 DB（`TEST_DATABASE_URL` があれば PostgreSQL、なければ PGlite） |
-| `src/**/*.test.ts`、`tests/db/*.test.ts` | テスト（4章） |
-| `docs/design/01_システム全体構成書.md` | 6-1 に実装済みのファイル構成と npm スクリプトを追記。7章 `RESET_PASSPHRASE` の挙動を追記 |
-| `docs/design/04_データベース設計書.md` | 3-5 ハッシュ方式（scrypt）、5章 合言葉の強制上書き手段 |
-| `docs/design/08_テスト仕様書.md` | 1章 テスト用 DB（手元 PGlite／CI PostgreSQL）と実行コマンド |
+| `package.json` / `package-lock.json` | `hono`・`@hono/node-server`・`tsx`（開発用）を追加。`npm run dev` |
+| `src/server/index.ts` | 起動処理 |
+| `src/server/app.ts` | `createApp`：API の組み立て、エラー応答（500 は原因をログへ） |
+| `src/server/config.ts` | 環境変数の読み込みと検査（`ADMIN_PIN` の形式 K-50 など） |
+| `src/server/types.ts` | `AppDeps`、Cookie の中身、Hono の変数の型 |
+| `src/server/http/errors.ts` | エラーコード・メッセージ・応答の形（09 1-6） |
+| `src/server/http/body.ts` | 本文・ID・日時の読み取り |
+| `src/server/http/session.ts` | 署名付き Cookie、一般・管理者の権限チェック、90日延長、PIN の指紋 |
+| `src/server/http/csrf.ts` | CSRF 対策（独自ヘッダー・JSON のみ） |
+| `src/server/http/rateLimit.ts` | 総当たり対策（10回で15分ロック） |
+| `src/server/http/clientIp.ts` | 接続元 IP（`X-Forwarded-For` の先頭） |
+| `src/server/http/period.ts` | 期間パラメータの読み取りと応答の `period` |
+| `src/server/routes/*.ts` | session / players / matches / pointRules / views の各 API |
+| `src/server/repo/*.ts` | プレイヤー・対戦・配点の読み込み、`MatchView` |
+| `src/server/db/client.ts` | 待機中の接続のエラーでプロセスを落とさない処理を追加 |
+| `src/shared/ranking.ts` | `rankByMetric`：0戦の人の値を `null` にする（K-39） |
+| `tests/helpers/testApp.ts` / `fixtures.ts` | テスト用アプリ（時計の差し替え、再起動）、Cookie を覚えるクライアント、データ作成 |
+| `src/server/**/*.test.ts`、`tests/api/*.test.ts`、`src/shared/ranking.test.ts` | テスト（3章） |
+| `docs/design/09_API設計書.md` | 新規 |
+| `docs/design/02_機能一覧・機能設計書.md` | 2章 A-02・A-04 の古い「未確定」を確定内容に |
+| `docs/design/01_システム全体構成書.md` | 6-1 のファイル構成と npm スクリプト |
 
 ## 3. テスト結果
 
@@ -39,74 +39,72 @@ TypeScript・Vitest・Drizzle によるプロジェクトの土台を作った�
 | コマンド | 結果 |
 |---|---|
 | `npm run typecheck` | エラー 0 |
-| `npm test`（全テスト、PGlite） | **Test Files: 14 passed, Tests: 136 passed, Failures: 0** |
-| `TEST_DATABASE_URL=… npx vitest run tests/db --no-file-parallelism`（pg ドライバ経由。下記） | Tests: 25 passed, Failures: 0 |
+| `npm test`（全テスト、PGlite） | **Test Files: 23 passed, Tests: 220 passed, Failures: 0** |
+| `TEST_DATABASE_URL=… npx vitest run --no-file-parallelism`（全テスト、`pg` ドライバ経由。検証用 pglite-server） | Test Files: 23 passed, Tests: 220 passed, Failures: 0 |
 
-pg ドライバ経由の確認：CI と同じ「`pg` ドライバ＋`TEST_DATABASE_URL`」の経路を手元で試すため、スクラッチパッドに `@electric-sql/pglite-socket` を一時的に入れ、PGlite を PostgreSQL プロトコルで公開して実行した（プロジェクトの依存には加えていない）。本物の PostgreSQL サーバーでの実行は CI で行う。
+### 3-2. 起動の確認（手動ではなくコマンドで実行）
 
-### 3-2. 追加したテスト
+検証用 pglite-server を DB にし、ダミーの環境変数で `src/server/index.ts` を起動して curl で確認した。
+
+| 確認 | 結果 |
+|---|---|
+| 空の DB で起動 → マイグレーション・合言葉・配点の初期投入（O-01） | ✅ ログに「合言葉を初期設定しました」「配点を初期投入しました」 |
+| Cookie なし → 401、合言葉で入場 → 204 | ✅ |
+| プレイヤー登録 → 対戦登録 → 201、称号・ポイント付き | ✅ |
+| `GET` の全 API（home / rankings / players/:id/stats / matches / point-rules / players） | ✅ すべて 200 |
+| 違う合言葉 → 401、約1秒遅れて応答（07 2-2） | ✅ 1029ms |
+| DB の接続が切れてもプロセスが落ちず、DB が戻ると接続し直す | ✅（修正後。4章） |
+
+### 3-3. 追加・修正したテスト
 
 | No | 種別 | テスト | 結果 | 備考 |
 |---|---|---|---|---|
-| 1 | 正常系・境界値 | `titles.test.ts`：3〜8人の全順位が 05 2章の表と一致（6件） | ✅ | |
-| 2 | 正常系 | `pointRules.test.ts`：初期配点が 05 3章の表と一致、全人数が入力チェックを通る（2件） | ✅ | |
-| 3 | 正常系 | `calc.test.ts`：U-L01〜L04, L09, L10、並び順（10件） | ✅ | |
-| 4 | 境界値 | `calc.test.ts`：U-L05〜L08（同順位・最下位同順位）（4件） | ✅ | |
-| 5 | 正常系 | `validation/match.test.ts`：U-V01, V06、順不同、全員同順位（K-29） | ✅ | |
-| 6 | 異常系 | `validation/match.test.ts`：U-V02〜V05, V07、整数でない順位、日時なし・不正、複数エラー | ✅ | |
-| 7 | 境界値 | `validation/match.test.ts`：U-V08（＋4／＋5／＋6分）、2000/01/01 0:00 とその1秒前 | ✅ | |
-| 8 | 正常系 | `validation/player.test.ts`：U-V10, V11, V12、表示名の保存形、半角カナ・全角空白 | ✅ | |
-| 9 | 異常系 | `validation/player.test.ts`：U-V09（空・空白のみ・全角空白・21文字）、改行・タブ・NUL | ✅ | |
-| 10 | 境界値 | `validation/player.test.ts`：20文字、前後空白込み、絵文字20／21文字 | ✅ | |
-| 11 | 正常系・異常系 | `validation/pointRules.test.ts`：U-V13〜V15、E-S02（不足・未入力・人数範囲外） | ✅ | |
-| 12 | 境界値 | `validation/pointRules.test.ts`：−100／+100 | ✅ | |
-| 13 | 正常系・異常系・境界値 | `validation/passphrase.test.ts`：U-V16、4／64文字、PIN 4・8桁／3・9桁・英字・全角・空 | ✅ | |
-| 14 | 正常系・境界値 | `period.test.ts`：U-P01〜P06、半開区間、累計、期間の移動、次へ進めるか | ✅ | |
-| 15 | 正常系 | `streaks.test.ts`：U-R01, R06、最後が別称号、空 | ✅ | |
-| 16 | 正常系 | `stats.test.ts`：U-S02〜S06、配点変更の反映、0戦を含む全員分 | ✅ | |
-| 17 | 境界値 | `stats.test.ts`：U-S01（0件） | ✅ | |
-| 18 | 正常系 | `stats.test.ts`：U-R02〜R06（連続記録の集計）、期間サマリ | ✅ | |
-| 19 | 正常系 | `ranking.test.ts`：U-K01〜K03, K05, K06、総合ポイント、同順位 | ✅ | |
-| 20 | 境界値 | `ranking.test.ts`：U-K04（0戦）、U-K07（丸め前の値）、空 | ✅ | |
-| 21 | 正常系・異常系 | `src/server/auth/passphrase.test.ts`：一致・不一致・salt・形式不正（4件） | ✅ | |
-| 22 | 正常系 | `tests/db/schema.test.ts`：5テーブル作成、CASCADE（K-4）、version 初期値、境界の受け付け | ✅ | |
-| 23 | 異常系 | `tests/db/schema.test.ts`：name_key 重複、空の名前、I-P03（削除拒否）、主キー重複、存在しないプレイヤー、request_key 重複 | ✅ | I-P03 は1回失敗→修正（5章） |
-| 24 | 境界値 | `tests/db/schema.test.ts`：順位 0・9、配点の人数 2・9／順位 0・人数超え、app_settings id=2 | ✅ | |
-| 25 | 正常系 | `tests/db/init.test.ts`：O-01（初期投入）、2回目は変えない、変更済み配点を戻さない | ✅ | |
-| 26 | 異常系 | `tests/db/init.test.ts`：INITIAL_PASSPHRASE なし（何も書き込まない）、合言葉の長さ不正 | ✅ | |
-| 27 | 正常系 | `tests/db/init.test.ts`：I-A07（DB 部分）、RESET_PASSPHRASE の消し忘れ | ✅ | |
+| 1 | 正常系・異常系・境界値 | `config.test.ts`：O-02（PIN 3桁・9桁・英字・なし）、4桁・8桁、SESSION_SECRET 31文字、DATABASE_URL なし、合言葉の長さ、値をメッセージに含めない（11件） | ✅ | |
+| 2 | 正常系・境界値 | `http/rateLimit.test.ts`：9回は可・10回でロック、15分ちょうどで解除、成功で0に、IP・種類ごと（4件） | ✅ | |
+| 3 | 正常系・異常系・境界値 | `http/period.test.ts`：省略時は今月、前後の日付、今日を含む期間、累計、不正な指定（9件） | ✅ | |
+| 4 | 異常系 | `db/client.test.ts`：待機中の接続のエラーで落ちない | ✅ | 4章の修正で追加 |
+| 5 | 正常系 | `auth.test.ts`：入場、Cookie の属性、本番の Secure、管理者になる・解除 | ✅ | |
+| 6 | 異常系 | `auth.test.ts`：I-A01、違う合言葉、I-A06、違う PIN、未入場の PIN、一般の合言葉変更（403）、入力の誤り（E-A02, E-A03）、CSRF（ヘッダーなし・JSON 以外）、壊れた JSON | ✅ | |
+| 7 | 境界値 | `auth.test.ts`：I-A04（29分59秒は可・30分で 403）、90日と延長（K-42）、I-A05（10回で 429・15分後に可、PIN も） | ✅ | |
+| 8 | 正常系・異常系 | `auth.test.ts`：I-A02（本人を含め 401・新しい合言葉で入れる）、I-A03（PIN 変更で管理者のみ無効）、I-A07 | ✅ | |
+| 9 | 正常系 | `players.test.ts`：登録・一覧、最近参加した順と前回のメンバー、名前変更、I-P02 | ✅ | |
+| 10 | 異常系・境界値 | `players.test.ts`：I-P01（登録・名前変更）、自分と同じ name_key は可、E-P01、ないプレイヤー 404 | ✅ | |
+| 11 | 正常系 | `matches.test.ts`：I-M01、I-M02、I-M04、I-M06、履歴の期間と並び | ✅ | |
+| 12 | 異常系 | `matches.test.ts`：I-M03、E-M01・M02・M03、I-M05、編集の入力チェック、I-M07、形式の誤り、期間の誤り | ✅ | |
+| 13 | 境界値 | `matches.test.ts`：未来日時 4分後は可・6分後は E-M05、重複防止キー 101文字 | ✅ | |
+| 14 | 正常系・異常系・境界値 | `pointRules.test.ts`：表示、I-S01、I-S02、E-S01〜S03、人数 2・9 は 404・3・8 は可 | ✅ | |
+| 15 | 正常系・境界値 | `views.test.ts`：ランキング6指標・0戦・期間外、個人成績と履歴・404、ホーム（首位・上位3人・最近5件・今日0件） | ✅ | 1回失敗→修正（4章） |
+| 16 | 正常系 | `views.test.ts`：I-X01〜I-X04 | ✅ | 1回失敗→修正（4章） |
+| 17 | 正常系 | `ranking.test.ts`：0戦の人は値も null（K-39） | ✅ | 4章の修正で追加 |
 
 ## 4. 途中で失敗して直したもの
 
 | 失敗 | 原因 | 対応 |
 |---|---|---|
-| I-P03（参加済みプレイヤーの削除）が `expected '23001' to be '23503'` で失敗 | `ON DELETE RESTRICT` で削除を拒否したとき、PostgreSQL は外部キー違反（23503）ではなく restrict_violation（23001）を返す。DB は設計どおり削除を拒否しており、今回新しく書いたテストの期待値が誤っていた | テストの期待値を 23001 に修正 |
-| push 後の CI（PostgreSQL 17）で I-P03 が `expected '23503' to be '23001'` で失敗 | エラーコードが PostgreSQL の版で違った。PGlite（PostgreSQL 19）は 23001、CI の PostgreSQL 17 は 23503 を返す。どちらの版でも削除は拒否されている。上の修正で 23001 だけを期待値にしていたのが誤りで、期待値を変える前にユーザーの許可も取っていなかった | 理由を説明して許可を得たうえでテストを直した。期待値を「23503 か 23001」にし、削除後もプレイヤーが残っていることの確認を加えた。手元で全136件が成功。CI の再実行結果は push 後に確認する |
-| 型チェック：`db.execute` の戻り値が `unknown` | 共通の型 `Db` ではドライバごとの戻り値の型が決まらない | テスト側で `{ rows }` の型を付けた |
-| pg ドライバ経由の DB テストで12件が「Connection terminated unexpectedly」 | 検証用の `pglite-server` が、初期設定では同時に1接続しか受け付けない（テストの不具合ではない） | `--max-connections=4` で起動し直して25件成功 |
+| `views.test.ts` の4件（ランキング、I-X01、I-X02、I-X04）で、0戦の人の値が `null` でなく `0` | 実装の誤り。`rankByMetric` が0戦の人にも成績の値（合計0点など）をそのまま渡していた。06 K-39・09 3-5 では0戦の人の値は「－」（`null`） | `src/shared/ranking.ts` で0戦の人の値を `null` にした。テストの期待値は変えていない。単体テストを1件追加 |
+| 起動確認で `/api/home` が 500（ECONNRESET） | アプリの不具合ではない。ホームは並列に問い合わせるため接続を4本より多く開くが、検証用 pglite-server を `--max-connections=4` で起動していた | 上限を20にして確認し 200 |
+| 起動確認の後、DB を止めるとサーバーが「Unhandled 'error' event」で落ちた | 実装の不足。`pg` の接続プールに、待機中の接続が切れたときのエラー処理がなかった。本番でも DB の保守などで接続が切れると落ちる | `client.ts` でエラーをログに出すだけにし、テストを追加。DB を止めても落ちず、戻ると接続し直すことを確認した |
 
 ## 5. 自動化できなかった項目
 
 | 項目 | 理由 |
 |---|---|
-| GitHub Actions（`ci.yml`）の実行 | コンテナから push しない運用のため。push 後に GitHub の Actions 画面で結果を確認してほしい |
-| 本物の PostgreSQL サーバーでの DB テスト | 手元に PostgreSQL がないため。PGlite（同じ PostgreSQL のエンジン）と pg ドライバ経由で代わりに確認した。本物のサーバーでの確認は CI で行う |
+| GitHub Actions（`ci.yml`）の実行 | コンテナから push しないため。push 後に結果の確認をお願いしたい |
+| 本物の PostgreSQL サーバーでの実行 | 手元にないため。PGlite と、pglite-server 経由の `pg` ドライバで代わりに確認した。本物は CI で確認する |
 
 ## 6. 計画からの変更点
 
 | 変更 | 理由 |
 |---|---|
-| `src/server/db/client.ts`（共通の型 `Db`、`createDb`）を追加 | 計画の「DB アクセスの型を共通にする」を置く場所として分けた |
-| `init.ts`：`RESET_PASSPHRASE` は、今の合言葉がすでにその値なら何もしないようにした | 環境変数を消し忘れて再起動するたびに、全員が再入力を求められるのを防ぐため。01 7章に追記した |
-| `init.ts`：`INITIAL_PASSPHRASE`・`RESET_PASSPHRASE` も4〜64文字（K-50）をチェックし、違えば起動を止める | 画面で変更する合言葉と同じ規則にそろえるため |
-| `period.ts` に `hasNextPeriod` を追加 | 06 2-3「今日を含む期間より先へは進めない」を共通コードで判定するため |
-| `ci.yml` でテストを `--no-file-parallelism` で実行 | CI ではテストファイル同士が1つの DB を共有するため |
+| `src/shared/ranking.ts` を修正した（0戦の人の値を `null` に） | 4章。実装1 で作った共通コードの不具合で、仕様（K-39）どおりにするための修正 |
+| `src/server/db/client.ts` に接続エラーの処理を追加した | 4章。起動確認で見つかった |
+| `.env.example` を作らなかった | 01 7章では「`.env.example` に名前と説明だけ置く」としているが、このファイルへの書き込みはこの環境の権限設定で禁止されていた。計画にも入れていなかった。必要ならホスト側で作るか、権限設定の変更をお願いしたい（中身の案は01 7章の表のとおり） |
+| `src/server/types.ts`・`http/clientIp.ts`・`http/body.ts`・`tests/helpers/fixtures.ts` を追加 | 計画の「`http/`」「テスト用ヘルパー」の中身を分けたもの |
 
 ## 7. 残課題・気になった点
 
-- `npm audit` で moderate が4件ある。開発用の `drizzle-kit` が古い `esbuild` に依存しているため。本番の実行には含まれない。drizzle-kit の更新で解消されるのを待つ
-- TypeScript 7.0.2 で問題は出ていない
-- `tests/helpers/testDb.ts`：テストの準備（`beforeEach`）が失敗すると、後片付けで「Called end on pool more than once」が追加で出る。表示が増えるだけで結果には影響しない
-- 03 SC-14（バックアップ画面）は「保留」のまま。4件目（バックアップ）の設計時に直す
-- 期間の表示用の丸め（率は小数第1位、平均順位は小数第2位）は、画面の実装（3件目）で作る
-- ホームの「今日の首位」（06 3-1）は、API（2件目）で `computePlayerStats`・`rankPlayers` を組み合わせて作る
+- `npm audit` の moderate 4件は実装1 と同じ（開発用の drizzle-kit が依存する esbuild）。今回の追加では増えていない
+- ホームの API は今日・今週の集計のため、プレイヤーと配点を2回ずつ読んでいる。データ量では問題ないが、遅くなったらまとめる
+- 01 6-2「`npm run start` の中で `db:migrate` → `serve`」は、本番のビルドと合わせて4件目で直す
+- 総当たり対策の記録はメモリなので、Render で Web Service が再起動すると消える（07 2-2 で許容済み）
+- CSRF の拒否は 403 `CSRF_REJECTED`、管理者が必要なときは 403 `ADMIN_REQUIRED`。画面（3件目）は `code` で区別して、`ADMIN_REQUIRED` のときだけ PIN 入力を出す必要がある

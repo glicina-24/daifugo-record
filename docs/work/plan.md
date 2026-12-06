@@ -1,113 +1,108 @@
-# 実装1: 土台・DB・共通の計算と入力チェック（2026-12-06）
+# 実装2: API（認証・権限、各 API、結合テスト）（2026-12-06）
 
 ## 1. 設計判断
 
 | 論点 | 検討した案 | 選んだ案と理由 |
 |---|---|---|
-| 手元のテスト用 DB（Q1） | A：PGlite／B：Render 上にテスト用 DB を作る／C：コンテナに PostgreSQL を入れる | **A**。npm だけで入り、テストごとに空の DB を作れて速い。B は費用と、共有 DB にテストを流す危険がある。C はコンテナの構成（ホスト側）を変える必要がある。本番と同じ `pg` ドライバでの確認は CI の PostgreSQL で行う |
-| DB アクセスの型 | ドライバごとに型を分ける／共通の型にする | **共通の型**（Drizzle の `PgDatabase`）。テスト（PGlite）と本番（`pg`）で同じ関数を使える |
-| 入力チェックの戻り値 | 例外を投げる／結果オブジェクトを返す | **結果オブジェクト**（`{ ok: true, value }` か `{ ok: false, errors: [{ code, field }] }`）。画面でも同じ関数を呼び、項目ごとにメッセージを出せる。メッセージ本文はエラーコード（E-P01 など）から引く |
-| 称号の持ち方 | 表で持つ／05 6-2 の規則で計算する | **規則で計算**。人数3〜8すべてを単体テスト（U-L01〜L04）で表と照合する |
-| 名前の文字数（Q2） | コードポイント／書記素（見た目の1文字） | **コードポイント**（仮置き）。書記素単位は判定が複雑で、この用途では差がほぼない |
-| 制御文字（Q3） | Unicode の制御文字（Cc）を不可 | **仮置き**。改行・タブを含む |
-| TypeScript の版 | 7 系（最新）／5 系 | **7 系**で始め、Vitest・drizzle-kit と相性問題が出たら 5 系に下げて記録する |
+| API 仕様の置き場所（Q1） | 既存の設計書に章を足す／新しい設計書を作る | **`09_API設計書.md` を新設**。どの設計書にも API の章がなく、02（機能）・03（画面）・07（チェック）のどれに入れても他の章と粒度が合わない |
+| 重複防止キーの発行（Q2） | A：サーバーが発行する API を作る／B：画面が UUID を作る | **B**。サーバー側の重複検出（一意制約）は変わらず、登録画面を開くたびの通信が要らない。電波が悪い場所でも画面を開ける |
+| 確認ステップの計算（Q3） | プレビュー API／画面で共通コード | **画面で共通コード**（C-01 は純粋な計算で、画面とサーバーで共有する方針。01 3章） |
+| 期間の指定（Q4） | `period`＋基準日／開始日・終了日 | **`period`＋`date`**。区切りの計算をサーバーの共通コード（C-02）に一本化でき、URL にそのまま載せられる（03 方針6） |
+| テストでの時刻 | 実時間を待つ／時計を差し替える | **`createApp` に現在時刻の関数を渡す**。30分・90日・15分の確認（I-A04, I-A05）を一瞬で行える |
+| Cookie の署名 | 自前で HMAC／Hono の署名付き Cookie | **Hono の `setSignedCookie` / `getSignedCookie`**（HMAC-SHA256。標準機能で足りる） |
+| 入力の形式チェック（Q7） | zod などのライブラリ／自前の変換関数 | **自前**。チェックの規則は実装1 の共通コードにあり、ここでは JSON の型を確かめるだけのため |
+| 起動（Q6） | 本番のビルドまで作る／開発用だけ | **開発用 `npm run dev` だけ**。本番は画面（Vite）のビルドと一緒に決めるのが自然（4件目） |
+| ホームの最近の対戦（Q5） | 件数 | **5件**（03 4-4 の図に合う件数） |
 
 ## 2. design 書の変更点（今回更新した章）
 
 | ファイル | 章 | 変更内容 |
 |---|---|---|
-| `04_データベース設計書.md` | 3-5 `app_settings` | 合言葉のハッシュ方式を scrypt とし、保存形式を記載 |
-| `04_データベース設計書.md` | 5章 | 合言葉の強制上書き手段を `RESET_PASSPHRASE` に更新（01 7章の決定を反映） |
-| `08_テスト仕様書.md` | 1章 | 手元は PGlite、CI は PostgreSQL（`TEST_DATABASE_URL`）。実行コマンド |
+| `09_API設計書.md` | 新規（全章） | 共通の規則（権限・Cookie・CSRF・総当たり対策・エラー応答・期間の指定）、API 一覧、各 API の入出力、サーバーのファイル構成 |
+| `02_機能一覧・機能設計書.md` | 2章 A-02 | 「保存データ：PIN（ハッシュ）」→ 環境変数のみ（K-23）。「未確定：有効時間」→ 30分（K-43） |
+| `02_機能一覧・機能設計書.md` | 2章 A-04〜A-06 | 「未確定：環境変数と DB の優先関係」→ 決定内容（K-23、01 7章） |
 
-実装後（フェーズ6）に `01_システム全体構成書.md` 6-1 のディレクトリ構成を実際のファイル構成に合わせて追記する。
+実装後（フェーズ6）に `01` 6-1 のファイル構成と npm スクリプトを更新する。
 
-## 3. 作るファイル
+## 3. 追加する依存
 
-```text
-package.json / package-lock.json / tsconfig.json / vitest.config.ts / drizzle.config.ts / .gitignore
-.github/workflows/ci.yml        型チェック＋全テスト（PostgreSQL サービスコンテナ）
-src/shared/
-  titles.ts        称号の種類・表示名、titleFor(人数, 順位)（K-25, K-27）
-  pointRules.ts    初期配点（K-26, K-30）
-  calc.ts          C-01 calcMatchResults（K-28）
-  period.ts        C-02 periodRange / shiftPeriod / periodLabel（JST 半開区間 K-32）
-  streaks.ts       C-04 最長・現在の連続（K-35, K-36）
-  stats.ts         C-03 プレイヤー成績・期間サマリ（K-33, K-34, K-41）
-  ranking.ts       C-05 rankPlayers（K-37〜K-39）
-  validation/
-    errors.ts      エラーコードとメッセージ（07 3章）
-    player.ts      validateName / toNameKey（K-46）
-    match.ts       validateMatchInput（E-M01〜M05、K-47）
-    pointRules.ts  validatePointRules（E-S01〜S03、K-49）
-    passphrase.ts  validatePassphraseChange（E-A02, A03、K-50）、isValidAdminPin
-  （各ファイルの隣に *.test.ts）
-src/server/
-  auth/passphrase.ts   hashPassphrase / verifyPassphrase（scrypt、一定時間比較）
-  db/schema.ts         Drizzle スキーマ（04 3章の5テーブル）
-  db/migrate.ts        マイグレーション実行（pg・PGlite 両対応）
-  db/init.ts           起動時の初期投入（合言葉・配点）と RESET_PASSPHRASE の適用
-db/migrations/         drizzle-kit generate で生成した SQL
-tests/helpers/testDb.ts  テスト用 DB（TEST_DATABASE_URL があれば PostgreSQL、なければ PGlite）
-tests/db/*.test.ts       DB の制約・初期投入のテスト
-```
-
-`npm` スクリプト：`test`（vitest run）、`typecheck`（tsc --noEmit）、`db:generate`（drizzle-kit generate）
+| パッケージ | 用途 |
+|---|---|
+| `hono` | API |
+| `@hono/node-server` | Node.js でのサーバー起動、接続元アドレスの取得 |
+| `tsx`（開発用） | `npm run dev` で TypeScript をそのまま実行 |
 
 ## 4. 実装ステップ
 
-- [x] Step 1: `package.json`・`tsconfig.json`・Vitest 設定・`.gitignore` を作り、依存を入れる（空のテストで `npm test` と `npm run typecheck` が通る）
-- [x] Step 2: `titles.ts`・`pointRules.ts`・`calc.ts`（C-01）とテスト
-- [x] Step 3: `validation/` 一式とテスト
-- [x] Step 4: `period.ts`（C-02）とテスト
-- [x] Step 5: `streaks.ts`・`stats.ts`（C-03, C-04）とテスト
-- [x] Step 6: `ranking.ts`（C-05）とテスト
-- [x] Step 7: `schema.ts`・`drizzle.config.ts`、`db:generate` でマイグレーション SQL を生成し、内容を 04 3章と照合
-- [x] Step 8: `tests/helpers/testDb.ts`・`migrate.ts`、DB 制約のテスト
-- [x] Step 9: `auth/passphrase.ts`・`init.ts` とテスト
-- [x] Step 10: `.github/workflows/ci.yml`
-- [x] Step 11: 型チェック・全テストを実行し、`01` 6-1 を実際の構成に合わせて更新
+- [x] Step 1: 依存を追加し、`config.ts`（環境変数の検査）とテスト
+- [x] Step 2: `http/`：エラー応答、署名付き Cookie と権限チェック、CSRF、総当たり対策、期間パラメータ。単体テスト
+- [x] Step 3: `app.ts` の骨組みと認証 API（`/api/session`、`/api/admin/session`、`/api/admin/passphrase`）、`tests/helpers/testApp.ts`、認証の結合テスト
+- [x] Step 4: プレイヤー API と結合テスト
+- [x] Step 5: 対戦 API と結合テスト
+- [x] Step 6: 配点 API と結合テスト
+- [x] Step 7: 閲覧 API（ランキング・個人成績・ホーム）と結合テスト（影響マトリクス I-X01〜X04 を含む）
+- [x] Step 8: `index.ts`（起動処理）と `npm run dev`、手元での起動確認（PGlite ではなく起動処理そのものの確認は5章）
+- [x] Step 9: 型チェック・全テスト、`01` 6-1 と `09` 4章を実装に合わせて更新
 
 ## 5. テスト計画
 
-ID は 08 テスト仕様書のもの。（新）は本作業で追加するケース。
+ID は 08 テスト仕様書のもの。（新）は本作業で追加するケース。結合テストは `createApp`＋テスト用 DB（実装1）で、`app.request()` を使い HTTP サーバーを立てずに行う。
 
-### 5-1. 単体（`src/shared`）
+### 5-1. 単体
 
 | ファイル | テスト | 正常系 | 異常系 | 境界値 |
 |---|---|---|---|---|
-| `titles.test.ts` | titleFor | 05 2章の表（3〜8人の全マス） | | 3人・8人 |
-| `calc.test.ts` | calcMatchResults | U-L01〜L04, L09, L10 | | U-L05〜L08（同順位・最下位同順位・3人同順位） |
-| `pointRules.test.ts` | 初期配点 | 05 3章の表と一致、すべて validatePointRules を通る | | |
-| `validation/match.test.ts` | validateMatchInput | U-V01, V06 | U-V02〜V05, V07、日時なし・2000年より前（新） | U-V08（＋4分／＋6分）、U-V05/06（2・3・8・9人） |
-| `validation/player.test.ts` | validateName / toNameKey | U-V10, V11, V12 | U-V09、改行・制御文字（新） | 20文字／21文字 |
-| `validation/pointRules.test.ts` | validatePointRules | U-V15 | U-V13, V14、順位の不足（E-S02、新） | −100／+100（新） |
-| `validation/passphrase.test.ts` | validatePassphraseChange / isValidAdminPin | 4・64文字 | U-V16、PIN の数字以外・3桁・9桁（新） | 3／4／64／65文字、PIN 4桁・8桁 |
-| `period.test.ts` | periodRange / shiftPeriod / periodLabel | U-P01〜P06、表記（新） | | 日付・週・月・年の境界 |
-| `streaks.test.ts` | 連続記録 | U-R01, R02, R06 | | 空の配列（新） |
-| `stats.test.ts` | プレイヤー成績・期間サマリ | U-S02〜S06、U-R03〜R05、サマリ（新） | | U-S01（0件） |
-| `ranking.test.ts` | rankPlayers | U-K01〜K03, K05, K06 | | U-K04（0戦）、U-K07（丸め前の値） |
+| `src/server/config.test.ts` | loadConfig | 必須の環境変数がそろっている | O-02（`ADMIN_PIN` が数字4〜8桁でない）、`SESSION_SECRET` が32文字未満・なし、`DATABASE_URL` なし | PIN 4桁・8桁／3桁・9桁 |
+| `src/server/http/rateLimit.test.ts` | 総当たり対策 | 成功で回数が0に戻る、IP・種類ごとに別 | 10回失敗でロック | 9回は可・10回目でロック、15分ちょうどで解除 |
+| `src/server/http/period.test.ts` | 期間パラメータの読み取り | 省略時は今月、`prevDate`/`nextDate` | 不正な `period`・`date`（2026-02-30 など） | 今日を含む期間の `nextDate` は null |
 
-### 5-2. DB（`tests/db`、テスト用 DB）
+### 5-2. 結合（`tests/api/`）
 
 | ファイル | テスト | 種別 |
 |---|---|---|
-| `schema.test.ts` | マイグレーションで5テーブルができる | 正常系 |
-| | `name_key` の重複は一意制約で拒否（K-6） | 異常系 |
-| | 対戦参加済みプレイヤーの削除は外部キーで拒否（I-P03） | 異常系 |
-| | 対戦を消すと参加結果も消える（CASCADE、K-4） | 正常系 |
-| | 同じ対戦に同じプレイヤー2回は主キーで拒否 | 異常系 |
-| | `request_key` の重複は拒否（K-21） | 異常系 |
-| | `rank` 0・9、`player_count` 2・9、`rank > player_count`、`app_settings.id = 2` は CHECK で拒否 | 境界値 |
-| `init.test.ts` | 空の DB：合言葉と3〜8人の配点を投入（O-01 の DB 部分） | 正常系 |
-| | 2回目の起動では何も変えない | 正常系 |
-| | 空の DB で `INITIAL_PASSPHRASE` がない → エラー | 異常系 |
-| | `RESET_PASSPHRASE` で合言葉が置き換わり世代番号が1増える（I-A07 の DB 部分） | 正常系 |
-| `src/server/auth/passphrase.test.ts` | ハッシュと照合が一致／違う合言葉は不一致／同じ合言葉でも毎回違うハッシュ（salt） | 正常系・異常系 |
+| `auth.test.ts` | 正しい合言葉で入場できる、`GET /api/session` | 正常系 |
+| | I-A01 Cookie なし → 401 | 異常系 |
+| | 違う合言葉 → 401 `E-A01` | 異常系 |
+| | I-A02 合言葉変更後、変更前の Cookie（本人を含む）は 401、新しい合言葉で入れる | 正常系・異常系 |
+| | 合言葉変更の入力チェック（E-A02, E-A03）、一般では 403 | 異常系 |
+| | I-A03 `ADMIN_PIN` を変えて再起動 → 管理者は無効、入場はそのまま | 異常系 |
+| | I-A04 PIN 入力から30分経過 → 403（29分59秒は可） | 境界値 |
+| | 合言葉の入場は90日で切れ、アクセスすると延長される（K-42、新） | 境界値 |
+| | 違う PIN → 403 `E-A04`、管理者状態の解除 | 正常系・異常系 |
+| | I-A05 合言葉を10回間違える → 11回目は 429、15分後に受け付ける（PIN も同様） | 境界値 |
+| | I-A06 改ざんした Cookie → 401 | 異常系 |
+| | I-A07 `RESET_PASSPHRASE` で起動 → 既存の Cookie は 401 | 異常系 |
+| | CSRF：ヘッダーなし・JSON 以外の更新要求 → 403 `CSRF_REJECTED`（新） | 異常系 |
+| `players.test.ts` | 登録・一覧・名前変更 | 正常系 |
+| | 一覧の並び（最近参加した順、未参加は名前順）と `lastMatchPlayerIds`（新） | 正常系 |
+| | I-P01 同名（正規化後に一致）で登録・名前変更 → 409 | 異常系 |
+| | 自分と同じ `name_key` への名前変更は可（新） | 境界値 |
+| | 名前の誤り → 400 `E-P01`、ないプレイヤー → 404 | 異常系 |
+| | I-P02 名前変更後、過去の対戦の表示名も新しい名前 | 正常系 |
+| `matches.test.ts` | I-M01 登録 → 201、対戦1件・参加結果 n 件、称号・ポイント付き | 正常系 |
+| | I-M02 同じ重複防止キーで再送 → 200 で同じ結果、対戦は1件のまま | 正常系 |
+| | I-M03 不正な順位 → 400、DB に何も書かれない | 異常系 |
+| | 存在しないプレイヤー → 400 `E-M03`、未来日時 → 400 `E-M05`（新） | 異常系 |
+| | I-M04 編集（版番号一致）→ 200、version+1、参加結果が入れ替わる | 正常系 |
+| | I-M05 編集（版番号不一致）→ 409、DB は変わらない | 異常系 |
+| | I-M06 削除 → 対戦と参加結果が消える | 正常系 |
+| | I-M07 削除済みの対戦を取得・編集・削除 → 404 | 異常系 |
+| | 一覧は期間で絞り、新しい順（新） | 正常系 |
+| `pointRules.test.ts` | 配点の表示（全員） | 正常系 |
+| | I-S01 配点変更（管理者）→ 過去の対戦のポイントとランキングが新しい配点になる、更新日時が入る | 正常系 |
+| | I-S02 配点変更（一般）→ 403 | 異常系 |
+| | 入力の誤り（E-S01〜S03）→ 400、人数 2・9 → 404（新） | 異常系・境界値 |
+| `views.test.ts` | ランキング：6指標、0戦の人、期間サマリ | 正常系 |
+| | 個人成績：成績と履歴（新しい順）、ないプレイヤー → 404 | 正常系・異常系 |
+| | ホーム：今日・今週、今日の首位、上位3人、最近の対戦5件。今日0件なら首位 null | 正常系・境界値 |
+| | I-X01 対戦日時を先月に変更 → 今月と先月の両方の集計が変わる | 正常系 |
+| | I-X02 参加者の差し替え → 外れた人・入った人の両方の成績が変わる | 正常系 |
+| | I-X03 連続の途中の対戦を削除 → 連続記録が更新される | 正常系 |
+| | I-X04 プレイヤー登録直後 → ランキングに0戦の行が増える | 正常系 |
 
 ## 6. 完了条件
 
-- 5章のテストがすべて作られ、`npm run typecheck` と `npm test`（全テスト）が手元（PGlite）で通る
-- マイグレーション SQL が 04 3章のテーブル定義（型・制約・インデックス）と一致している
+- 5章のテストがすべて作られ、`npm run typecheck` と `npm test`（全テスト）が手元で通る
+- `npm run dev` で起動し、`/api/session` に合言葉を送って入場できることを、手元の PostgreSQL 相当（検証用の pglite-server）で確認する
 - `docs/design/` が実装と一致し、`docs/work/test_report.md` を書いた
-- CI（`ci.yml`）は手元で実行できないため、push 後にユーザーが GitHub で結果を確認する（「自動化できなかった項目」に記載）
+- CI の結果は push 後にユーザーが確認する（「自動化できなかった項目」に記載）

@@ -55,7 +55,7 @@ export function rankPlayers(rows: readonly RankingInput[], order: 'asc' | 'desc'
   return result;
 }
 
-/** 成績（C-03）から指標を選んでランキングにする */
+/** 成績（C-03）から指標を選んでランキングにする。0戦の人の値は null（「－」表示。K-39） */
 export function rankByMetric(
   stats: readonly PlayerStats[],
   names: ReadonlyMap<number, string>,
@@ -66,7 +66,7 @@ export function rankByMetric(
       playerId: s.playerId,
       name: names.get(s.playerId) ?? '',
       matchCount: s.matchCount,
-      value: s[metric],
+      value: s.matchCount === 0 ? null : s[metric],
     })),
     RANKING_METRICS[metric].order,
   );

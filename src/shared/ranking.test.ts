@@ -73,6 +73,12 @@ describe('rankByMetric', () => {
     ]);
   });
 
+  test('0戦の人は値も null（「－」表示。K-39）', () => {
+    for (const metric of ['totalPoints', 'winCount', 'maxDaifugoStreak'] as const) {
+      expect(rankByMetric(stats, names, metric).find((r) => r.name === 'D')).toMatchObject({ value: null, rank: null });
+    }
+  });
+
   test('優勝回数は全員1回で同順位、名前の順', () => {
     expect(view(rankByMetric(stats, names, 'winCount'))).toEqual([
       ['A', 1], ['B', 1], ['C', 1], ['D', null],
