@@ -13,6 +13,8 @@ export interface AppDeps {
   rateLimiter: RateLimiter;
   /** 合言葉・PIN の失敗時に応答を遅らせる時間（07 2-2。テストでは0） */
   failureDelayMs: number;
+  /** 画面ファイル（Vite のビルド結果）の場所。省略時は配信しない */
+  clientDir?: string;
 }
 
 /** 認証 Cookie の中身（09 1-3） */

@@ -1,110 +1,114 @@
-# 実装2: API（認証・権限、各 API、結合テスト）（2026-12-06）
+# 実装3: 画面（React＋Vite）（2026-12-06）
 
 ## 1. 概要
 
-Hono で API を18本作った（認証・権限、プレイヤー、対戦、配点、ランキング・個人成績・ホーム）。あわせて、起動処理（環境変数の検査 → マイグレーション → 初期投入 → サーバー起動）と `npm run dev` を作った。
-08 テスト仕様書 3章の結合テスト（I-M01〜M07、I-P01・P02、I-S01・S02、I-A01〜A07、I-X01〜X04）と O-02 を実装し、全220件が手元（PGlite）と `pg` ドライバ経由の両方で通った。
-API 仕様は新しく `docs/design/09_API設計書.md` にまとめた。
+- SC-01〜SC-13 の画面を React＋react-router＋Vite で作った。SC-14 バックアップは実装4で作る
+- サーバーが `dist/client` の画面ファイルも配信するようにした。npm スクリプト（`build` / `start` / `dev:client`）を追加し、CI にビルドを加えた
+- 画面テストは Vitest＋happy-dom＋Testing Library で、本物の API とテスト用 DB につないで書いた（K-62）。E-01〜E-06 と追加ケースが通る
 
 ## 2. 変更ファイル一覧
 
-| パス | 内容 |
+| パス | 変更内容 |
 |---|---|
-| `package.json` / `package-lock.json` | `hono`・`@hono/node-server`・`tsx`（開発用）を追加。`npm run dev` |
-| `src/server/index.ts` | 起動処理 |
-| `src/server/app.ts` | `createApp`：API の組み立て、エラー応答（500 は原因をログへ） |
-| `src/server/config.ts` | 環境変数の読み込みと検査（`ADMIN_PIN` の形式 K-50 など） |
-| `src/server/types.ts` | `AppDeps`、Cookie の中身、Hono の変数の型 |
-| `src/server/http/errors.ts` | エラーコード・メッセージ・応答の形（09 1-6） |
-| `src/server/http/body.ts` | 本文・ID・日時の読み取り |
-| `src/server/http/session.ts` | 署名付き Cookie、一般・管理者の権限チェック、90日延長、PIN の指紋 |
-| `src/server/http/csrf.ts` | CSRF 対策（独自ヘッダー・JSON のみ） |
-| `src/server/http/rateLimit.ts` | 総当たり対策（10回で15分ロック） |
-| `src/server/http/clientIp.ts` | 接続元 IP（`X-Forwarded-For` の先頭） |
-| `src/server/http/period.ts` | 期間パラメータの読み取りと応答の `period` |
-| `src/server/routes/*.ts` | session / players / matches / pointRules / views の各 API |
-| `src/server/repo/*.ts` | プレイヤー・対戦・配点の読み込み、`MatchView` |
-| `src/server/db/client.ts` | 待機中の接続のエラーでプロセスを落とさない処理を追加 |
-| `src/shared/ranking.ts` | `rankByMetric`：0戦の人の値を `null` にする（K-39） |
-| `tests/helpers/testApp.ts` / `fixtures.ts` | テスト用アプリ（時計の差し替え、再起動）、Cookie を覚えるクライアント、データ作成 |
-| `src/server/**/*.test.ts`、`tests/api/*.test.ts`、`src/shared/ranking.test.ts` | テスト（3章） |
-| `docs/design/09_API設計書.md` | 新規 |
-| `docs/design/02_機能一覧・機能設計書.md` | 2章 A-02・A-04 の古い「未確定」を確定内容に |
-| `docs/design/01_システム全体構成書.md` | 6-1 のファイル構成と npm スクリプト |
+| `package.json` / `package-lock.json` | react・react-dom・react-router を追加。tsx を本番の依存へ移した。vite・@vitejs/plugin-react・happy-dom・Testing Library・型を開発用に追加。スクリプト `build` / `start` / `dev:client` を追加 |
+| `tsconfig.json` | DOM の型と JSX を追加し、`vite.config.ts` を対象に含めた |
+| `vite.config.ts`（新規） | 画面のビルド（出力先 `dist/client`）、開発時に `/api` をサーバーへ転送 |
+| `vitest.config.ts` | React のプラグインを追加し、`.tsx` のテストも対象にした |
+| `.github/workflows/ci.yml` | 型チェックの後に `npm run build` を追加 |
+| `src/client/`（新規） | 画面一式：`App.tsx`（URL）、`api/`、`lib/`、`components/`、`pages/`（SC-01〜SC-13、`rankEntry.ts`）、`styles.css` |
+| `src/shared/csrf.ts`（新規） | CSRF の独自ヘッダー名と値。画面とサーバーで共有する |
+| `src/server/http/csrf.ts` | 上の定数を shared から読むようにした（値は変えていない） |
+| `src/server/http/static.ts`（新規） | 画面ファイルの配信（SPA の index.html 返し、フォルダの外を開かせない、キャッシュの指定） |
+| `src/server/app.ts` / `types.ts` | `clientDir` を渡すと画面ファイルを配信する |
+| `src/server/index.ts` | `dist/client` があれば配信する |
+| `src/server/db/migrate.ts` | マイグレーションの場所を `import.meta.dirname` で求めるようにした（happy-dom 環境で `import.meta.url` が file URL ではないため） |
+| `tests/helpers/testApp.ts` | テスト用クライアントで、Cookie を要求を作った後に付けるようにした（happy-dom が送信時に Cookie を捨てるため） |
+| `tests/helpers/renderApp.tsx`（新規） | 画面テスト用：画面の fetch をテスト用アプリへつなぎ、Cookie を覚えて描画する |
+| `tests/api/static.test.ts`、`tests/ui/*.test.tsx`、`src/client/**/*.test.ts`（新規） | テスト |
+| `docs/design/01` | 3章・6-1（ファイル構成・npm スクリプト）・6-2・10章（K-62） |
+| `docs/design/03` | 2章「画面の URL」、4-1・4-6 の確定内容、4-2 の同順位の入れ方（7章参照） |
+| `docs/design/08` | 1章・4章・7章：画面テストの道具を happy-dom に（K-62） |
 
 ## 3. テスト結果
 
-### 3-1. 実行したコマンドと結果
+### 実行したコマンド
 
 | コマンド | 結果 |
 |---|---|
 | `npm run typecheck` | エラー 0 |
-| `npm test`（全テスト、PGlite） | **Test Files: 23 passed, Tests: 220 passed, Failures: 0** |
-| `TEST_DATABASE_URL=… npx vitest run --no-file-parallelism`（全テスト、`pg` ドライバ経由。検証用 pglite-server） | Test Files: 23 passed, Tests: 220 passed, Failures: 0 |
+| `npm run build` | 成功（JS 350 kB、gzip 109 kB） |
+| `npx vitest run --no-file-parallelism`（PGlite） | Test Files: 32, Tests: 281, Failures: 0 |
+| `TEST_DATABASE_URL=…pglite-server… npx vitest run --no-file-parallelism`（pg ドライバ経由） | Test Files: 32, Tests: 281, Failures: 0 |
+| `npm run start`（空の検証用 DB：pglite-server）＋ curl | 初期設定・配点の投入のログが出て起動。`/`・`/rankings`・`/matches/3`・`/players/1` は index.html（200）、JS は 200、存在しない `/assets/` は 404 の JSON、`/api/home` は未入場で 401・入場後 200、存在しない API は 404 の JSON、合言葉で入場 204 |
 
-### 3-2. 起動の確認（手動ではなくコマンドで実行）
+実装2の終了時は 220 件。今回 61 件を追加し、既存テストの期待値は変えていない。
 
-検証用 pglite-server を DB にし、ダミーの環境変数で `src/server/index.ts` を起動して curl で確認した。
-
-| 確認 | 結果 |
-|---|---|
-| 空の DB で起動 → マイグレーション・合言葉・配点の初期投入（O-01） | ✅ ログに「合言葉を初期設定しました」「配点を初期投入しました」 |
-| Cookie なし → 401、合言葉で入場 → 204 | ✅ |
-| プレイヤー登録 → 対戦登録 → 201、称号・ポイント付き | ✅ |
-| `GET` の全 API（home / rankings / players/:id/stats / matches / point-rules / players） | ✅ すべて 200 |
-| 違う合言葉 → 401、約1秒遅れて応答（07 2-2） | ✅ 1029ms |
-| DB の接続が切れてもプロセスが落ちず、DB が戻ると接続し直す | ✅（修正後。4章） |
-
-### 3-3. 追加・修正したテスト
+### 今回追加したテスト（61件・すべて ✅）
 
 | No | 種別 | テスト | 結果 | 備考 |
-|---|---|---|---|---|
-| 1 | 正常系・異常系・境界値 | `config.test.ts`：O-02（PIN 3桁・9桁・英字・なし）、4桁・8桁、SESSION_SECRET 31文字、DATABASE_URL なし、合言葉の長さ、値をメッセージに含めない（11件） | ✅ | |
-| 2 | 正常系・境界値 | `http/rateLimit.test.ts`：9回は可・10回でロック、15分ちょうどで解除、成功で0に、IP・種類ごと（4件） | ✅ | |
-| 3 | 正常系・異常系・境界値 | `http/period.test.ts`：省略時は今月、前後の日付、今日を含む期間、累計、不正な指定（9件） | ✅ | |
-| 4 | 異常系 | `db/client.test.ts`：待機中の接続のエラーで落ちない | ✅ | 4章の修正で追加 |
-| 5 | 正常系 | `auth.test.ts`：入場、Cookie の属性、本番の Secure、管理者になる・解除 | ✅ | |
-| 6 | 異常系 | `auth.test.ts`：I-A01、違う合言葉、I-A06、違う PIN、未入場の PIN、一般の合言葉変更（403）、入力の誤り（E-A02, E-A03）、CSRF（ヘッダーなし・JSON 以外）、壊れた JSON | ✅ | |
-| 7 | 境界値 | `auth.test.ts`：I-A04（29分59秒は可・30分で 403）、90日と延長（K-42）、I-A05（10回で 429・15分後に可、PIN も） | ✅ | |
-| 8 | 正常系・異常系 | `auth.test.ts`：I-A02（本人を含め 401・新しい合言葉で入れる）、I-A03（PIN 変更で管理者のみ無効）、I-A07 | ✅ | |
-| 9 | 正常系 | `players.test.ts`：登録・一覧、最近参加した順と前回のメンバー、名前変更、I-P02 | ✅ | |
-| 10 | 異常系・境界値 | `players.test.ts`：I-P01（登録・名前変更）、自分と同じ name_key は可、E-P01、ないプレイヤー 404 | ✅ | |
-| 11 | 正常系 | `matches.test.ts`：I-M01、I-M02、I-M04、I-M06、履歴の期間と並び | ✅ | |
-| 12 | 異常系 | `matches.test.ts`：I-M03、E-M01・M02・M03、I-M05、編集の入力チェック、I-M07、形式の誤り、期間の誤り | ✅ | |
-| 13 | 境界値 | `matches.test.ts`：未来日時 4分後は可・6分後は E-M05、重複防止キー 101文字 | ✅ | |
-| 14 | 正常系・異常系・境界値 | `pointRules.test.ts`：表示、I-S01、I-S02、E-S01〜S03、人数 2・9 は 404・3・8 は可 | ✅ | |
-| 15 | 正常系・境界値 | `views.test.ts`：ランキング6指標・0戦・期間外、個人成績と履歴・404、ホーム（首位・上位3人・最近5件・今日0件） | ✅ | 1回失敗→修正（4章） |
-| 16 | 正常系 | `views.test.ts`：I-X01〜I-X04 | ✅ | 1回失敗→修正（4章） |
-| 17 | 正常系 | `ranking.test.ts`：0戦の人は値も null（K-39） | ✅ | 4章の修正で追加 |
+|----|------|--------|------|------|
+| 1 | 正常系 | `tests/ui/auth.test.tsx` E-01 合言葉を入れるとホームが表示される | ✅ | 最初は失敗→修正（5章 1・2） |
+| 2 | 異常系 | 同 違う合言葉ではメッセージが出て、入力が残る | ✅ | |
+| 3 | 正常系 | 同 未入場でランキングを開く → 合言葉入力 → 入場後にランキングへ戻る | ✅ | |
+| 4 | 異常系 | 同 戻り先にアプリの外の URL は使わない | ✅ | 計画外の追加 |
+| 5 | 正常系 | `tests/ui/record.test.tsx` E-02 前回と同じメンバー → タップ（同順位あり）→ 確認 → 登録 → 詳細に称号・点数 | ✅ | 1回失敗→修正（5章 3・4） |
+| 6 | 正常系 | 同 E-03 登録画面で新しいプレイヤーを追加すると選択状態になる | ✅ | |
+| 7 | 異常系 | 同 同じ名前のプレイヤー追加はメッセージ（E-P02） | ✅ | |
+| 8 | 境界値 | 同 3人未満では「次へ」を押せない、全員の順位が埋まるまで押せない | ✅ | |
+| 9 | 境界値 | 同 9人以上では「次へ」を押せない | ✅ | 計画外の追加 |
+| 10 | 正常系 | 同 E-04 削除 → 確認 → 履歴から消える | ✅ | |
+| 11 | 正常系 | 同 削除の確認で「やめる」なら消えない | ✅ | 計画外の追加 |
+| 12 | 正常系 | 同 編集 → 保存 → 詳細に反映 | ✅ | |
+| 13 | 異常系 | 同 ほかの人が先に保存していたら E-M06、最新を表示して保存し直せる | ✅ | |
+| 14 | 正常系 | 同 続けて記録：同じメンバーが選ばれた状態で開く | ✅ | 計画外の追加 |
+| 15 | 正常系 | `tests/ui/admin.test.tsx` E-05 管理者状態が切れた後に保存 → PIN → 保存され、入力した配点が残る（K-51） | ✅ | 1回失敗→修正（5章 5） |
+| 16 | 異常系 | 同 PIN 入力をやめると保存されず、入力は残る | ✅ | 計画外の追加 |
+| 17 | 異常系 | 同 配点の入力誤りは送信前にメッセージ | ✅ | 計画外の追加 |
+| 18 | 正常系 | 同 一般の利用者には配点の編集ボタンが出ない（K-13） | ✅ | 1回失敗→修正（5章 5） |
+| 19 | 正常系・異常系 | 同 管理者メニューを開くと PIN 入力、違う PIN は E-A04、正しい PIN で開ける | ✅ | 計画外の追加 |
+| 20 | 正常系 | 同 PIN 入力をやめると「その他」へ戻る | ✅ | 計画外の追加 |
+| 21 | 正常系 | 同 管理者モードを終了すると表示が消える | ✅ | 計画外の追加 |
+| 22 | 正常系 | 同 合言葉を変更すると合言葉入力へ移り、新しい合言葉で入れる（K-12） | ✅ | |
+| 23 | 異常系 | 同 確認用の合言葉が違うと送信前にメッセージ | ✅ | 計画外の追加 |
+| 24 | 正常系 | `tests/ui/views.test.tsx` E-06 先月へ → 個人成績へ → 先月のまま | ✅ | |
+| 25 | 正常系・境界値 | 同 ランキングの指標を切り替える、0戦の人は「－」 | ✅ | |
+| 26 | 境界値 | 同 今日を含む期間では「次の期間」を押せない、累計では期間の移動がない | ✅ | |
+| 27 | 正常系 | 同 タブバーの「履歴」はいまの期間を引き継ぐ | ✅ | 計画外の追加 |
+| 28 | 正常系 | 同 ホームに対戦数と最近の対戦が出る | ✅ | 計画外の追加 |
+| 29〜33 | 正常系・異常系・境界値 | `tests/api/static.test.ts`（5件）：ファイルの配信とキャッシュ、画面の URL は index.html、`/api/` は JSON、フォルダの外・存在しないファイルは 404、`clientDir` なしでは配信しない | ✅ | |
+| 34〜40 | 正常系・異常系・境界値 | `src/client/api/client.test.ts`（7件）：独自ヘッダー、204、400、401 → 合言葉入力、403 ADMIN_REQUIRED → PIN → 1回だけ再送、PIN をやめたら再送しない、E-X02／E-X01 | ✅ | 型エラーを1回修正（テストの中身は同じ） |
+| 41〜52 | 正常系・異常系・境界値 | `src/client/pages/rankEntry.test.ts`（12件）：順にタップ、同順位（1,1,3／1,2,2,2,5／1,2,3,3,5／1,2,3,4,4）、取り消し、押せない場面、自動の最下位、3人戦、順位の規則、編集用の初期化 | ✅ | 同順位の入れ方を変えて書き直した（7章） |
+| 53〜58 | 正常系・異常系・境界値 | `src/client/lib/format.test.ts`（6件）：符号付きポイント、率・平均順位の丸め、日本時間、datetime-local との変換、読めない値 | ✅ | |
+| 59〜61 | 正常系・異常系・境界値 | `src/client/lib/periodQuery.test.ts`（3件）：期間の読み取り、省略・不正な値、引き継ぎ用の URL | ✅ | |
 
-## 4. 途中で失敗して直したもの
-
-| 失敗 | 原因 | 対応 |
-|---|---|---|
-| `views.test.ts` の4件（ランキング、I-X01、I-X02、I-X04）で、0戦の人の値が `null` でなく `0` | 実装の誤り。`rankByMetric` が0戦の人にも成績の値（合計0点など）をそのまま渡していた。06 K-39・09 3-5 では0戦の人の値は「－」（`null`） | `src/shared/ranking.ts` で0戦の人の値を `null` にした。テストの期待値は変えていない。単体テストを1件追加 |
-| 起動確認で `/api/home` が 500（ECONNRESET） | アプリの不具合ではない。ホームは並列に問い合わせるため接続を4本より多く開くが、検証用 pglite-server を `--max-connections=4` で起動していた | 上限を20にして確認し 200 |
-| 起動確認の後、DB を止めるとサーバーが「Unhandled 'error' event」で落ちた | 実装の不足。`pg` の接続プールに、待機中の接続が切れたときのエラー処理がなかった。本番でも DB の保守などで接続が切れると落ちる | `client.ts` でエラーをログに出すだけにし、テストを追加。DB を止めても落ちず、戻ると接続し直すことを確認した |
-
-## 5. 自動化できなかった項目
+## 4. 自動化できなかった項目
 
 | 項目 | 理由 |
 |---|---|
-| GitHub Actions（`ci.yml`）の実行 | コンテナから push しないため。push 後に結果の確認をお願いしたい |
-| 本物の PostgreSQL サーバーでの実行 | 手元にないため。PGlite と、pglite-server 経由の `pg` ドライバで代わりに確認した。本物は CI で確認する |
+| 見た目（レイアウト崩れ、スマホ幅での表示、タブバーの位置、ダイアログの重なり） | happy-dom は描画しないため（K-62）。受け入れチェック（08 6章）で実機の確認をお願いしたい |
+| 実機のブラウザでの操作（datetime-local の入力欄、ソフトキーボード、ホーム画面に追加） | 同上。この環境にはブラウザがなく、Playwright も取得できない |
+| 本番（Render）での起動 | render.yaml は実装4で作る。今回は手元の検証用 DB で `npm run start` を確認した |
+
+## 5. 途中で失敗して直したもの
+
+1. **画面テストの起動時に `The URL must be of scheme file`**：happy-dom 環境では `import.meta.url` が file URL にならず、マイグレーションの場所を求められなかった。`import.meta.dirname` を使うようにした（`src/server/db/migrate.ts`）
+2. **E-01 で入場後もホームに移らない**：happy-dom の `Request` は、ブラウザと同じくコンストラクタに渡した Cookie ヘッダーを捨てる。画面テスト用の fetch（`renderApp.tsx`）では、要求を作った後に Cookie を付けるようにした
+3. **対戦記録の画面テスト10件が 401**：同じ理由で、テスト用クライアント（`testApp.ts`）の Cookie も捨てられていた。同じやり方で直した（API テストの期待値は変えていない）
+4. **対戦登録画面が「0人の配点がありません」で落ちる（アプリの不具合）**：参加者を選ぶ前は「0人中0人の順位が埋まった」と判定され、確認用の点数計算が0人で動いていた。確認ステップで参加者がいるときだけ計算するようにした（`MatchEditorPage.tsx`）
+5. **配点の表示を探すテストが見つからない**：Testing Library が既定で全角スペースを半角1つにまとめるため。今回書いたテストで、文字列をそのまま比べる指定にした（期待する文字列は同じ）
+6. **単体テストの型エラー**：`catch` で受け取った値が `unknown` だった。型付きで受け取る小さな関数をテストに追加した
 
 ## 6. 計画からの変更点
 
-| 変更 | 理由 |
-|---|---|
-| `src/shared/ranking.ts` を修正した（0戦の人の値を `null` に） | 4章。実装1 で作った共通コードの不具合で、仕様（K-39）どおりにするための修正 |
-| `src/server/db/client.ts` に接続エラーの処理を追加した | 4章。起動確認で見つかった |
-| `.env.example` を作らなかった | 01 7章では「`.env.example` に名前と説明だけ置く」としているが、このファイルへの書き込みはこの環境の権限設定で禁止されていた。計画にも入れていなかった。必要ならホスト側で作るか、権限設定の変更をお願いしたい（中身の案は01 7章の表のとおり） |
-| `src/server/types.ts`・`http/clientIp.ts`・`http/body.ts`・`tests/helpers/fixtures.ts` を追加 | 計画の「`http/`」「テスト用ヘルパー」の中身を分けたもの |
+- **同順位の入れ方（03 4-2）**：設計書は「直前の人と同順位にする」ボタンで、タップの後に同順位にする方式だった。この方式だと、最後から2人目をタップした時点で最後の人が自動で入るため、1,2,3,3,5 のような「最後から2番目の同順位」を入力できない。そこで「同順位」ボタンを押してから次の人をタップする方式にした。最後の人が自動で入った後に押すと、最下位が同順位になる。03 4-2 を実装に合わせて直した。ユーザーに確認し、この方式で承認を得た（実際の遊びでは同順位は起きないため、入力できれば十分）
+- 画面テストを計画（6-2）より 13 件多く書いた（3章で「計画外の追加」としたもの）
+- `src/shared/csrf.ts` を追加した。画面からサーバーのファイルを読み込まないように、定数を共有の場所へ移した
+- テスト用クライアント（`testApp.ts`）とマイグレーションの場所の求め方を変えた（5章 1・3）。どちらも画面テストを happy-dom で動かすために必要だった
 
 ## 7. 残課題・気になった点
 
-- `npm audit` の moderate 4件は実装1 と同じ（開発用の drizzle-kit が依存する esbuild）。今回の追加では増えていない
-- ホームの API は今日・今週の集計のため、プレイヤーと配点を2回ずつ読んでいる。データ量では問題ないが、遅くなったらまとめる
-- 01 6-2「`npm run start` の中で `db:migrate` → `serve`」は、本番のビルドと合わせて4件目で直す
-- 総当たり対策の記録はメモリなので、Render で Web Service が再起動すると消える（07 2-2 で許容済み）
-- CSRF の拒否は 403 `CSRF_REJECTED`、管理者が必要なときは 403 `ADMIN_REQUIRED`。画面（3件目）は `code` で区別して、`ADMIN_REQUIRED` のときだけ PIN 入力を出す必要がある
+- SC-14 バックアップ、render.yaml、外部バックアップの workflow は実装4で作る
+- 画面の JS は 350 kB（gzip 109 kB）ある。スマホの回線で遅い場合は、画面ごとの分割読み込みを検討する
+- 合言葉の変更後は、同じ端末の画面もいったん合言葉入力へ移る（K-12 のとおり）
+- `npm audit` の moderate 4件（drizzle-kit が使う esbuild、開発用のみ）は実装2から変わらない
+- 検証用 DB のプロセスを止めるとき、手元のシェル自身を止めてしまったことが1回あった（作業手順の問題で、アプリへの影響はない）

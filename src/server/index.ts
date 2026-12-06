@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { serve } from '@hono/node-server';
 import { createApp } from './app';
 import { loadConfig } from './config';
@@ -8,6 +10,9 @@ import { RateLimiter } from './http/rateLimit';
 
 /** 失敗時に応答を遅らせる時間（07 2-2） */
 const FAILURE_DELAY_MS = 1000;
+
+/** `npm run build` が画面ファイルを置く場所（01 6-2） */
+const CLIENT_DIR = resolve(import.meta.dirname, '../../dist/client');
 
 /** 起動：設定の読み込み → マイグレーション → 初期投入 → サーバー起動（01 6-2） */
 async function main() {
@@ -31,6 +36,8 @@ async function main() {
     now,
     rateLimiter: new RateLimiter(now),
     failureDelayMs: FAILURE_DELAY_MS,
+    // ビルド済みの画面ファイルがあれば配信する（開発時は Vite の開発サーバーが配信する）
+    clientDir: existsSync(CLIENT_DIR) ? CLIENT_DIR : undefined,
   });
   const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
     console.log(`サーバーを起動しました: port ${info.port}`);

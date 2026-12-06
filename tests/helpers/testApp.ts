@@ -35,12 +35,14 @@ export class TestClient {
     const h: Record<string, string> = { 'X-Forwarded-For': this.ip, ...headers };
     if (method !== 'GET') h[CSRF_HEADER] ??= CSRF_HEADER_VALUE;
     if (body !== undefined) h['Content-Type'] ??= 'application/json';
-    if (this.cookie !== undefined) h.Cookie = `${COOKIE_NAME}=${this.cookie}`;
-    const res = await this.env.app.request(path, {
+    const req = new Request(new URL(path, 'http://localhost'), {
       method,
       headers: h,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
+    // 画面テスト（happy-dom）の Request はコンストラクタに渡した Cookie を捨てるため、作った後に付ける
+    if (this.cookie !== undefined) req.headers.set('Cookie', `${COOKIE_NAME}=${this.cookie}`);
+    const res = await this.env.app.fetch(req);
     this.takeCookie(res);
     const text = await res.text();
     const json: any = text === '' ? null : JSON.parse(text);

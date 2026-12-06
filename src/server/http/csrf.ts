@@ -1,9 +1,9 @@
 import type { MiddlewareHandler } from 'hono';
+import { CSRF_HEADER, CSRF_HEADER_VALUE } from '../../shared/csrf';
 import type { AppEnv } from '../types';
 import { apiError } from './errors';
 
-export const CSRF_HEADER = 'X-Requested-With';
-export const CSRF_HEADER_VALUE = 'daifugo-record';
+export { CSRF_HEADER, CSRF_HEADER_VALUE };
 
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 

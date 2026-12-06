@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { csrfGuard } from './http/csrf';
 import { ApiError, errorBody } from './http/errors';
 import { cookieWriter, requireAuth } from './http/session';
+import { serveClient } from './http/static';
 import { matchRoutes } from './routes/matches';
 import { playerRoutes } from './routes/players';
 import { pointRuleRoutes } from './routes/pointRules';
@@ -27,6 +28,7 @@ export function createApp(deps: AppDeps) {
   app.route('/', matchRoutes);
   app.route('/', pointRuleRoutes);
   app.route('/', viewRoutes);
+  if (deps.clientDir !== undefined) app.use('*', serveClient(deps.clientDir));
 
   app.notFound((c) => c.json(errorBody([{ code: 'NOT_FOUND' }]), 404));
   app.onError((err, c) => {
