@@ -27,8 +27,11 @@ async function pgErrorCode(p: Promise<unknown>): Promise<string | undefined> {
 }
 const UNIQUE = '23505';
 const FOREIGN_KEY = '23503';
-/** ON DELETE RESTRICT で削除を拒否したとき（restrict_violation） */
-const RESTRICT = '23001';
+/**
+ * ON DELETE RESTRICT で削除を拒否したときのコード。
+ * PostgreSQL 17 は foreign_key_violation（23503）、19（PGlite）は restrict_violation（23001）を返す
+ */
+const RESTRICT_CODES = [FOREIGN_KEY, '23001'];
 const CHECK = '23514';
 
 async function addPlayers(...names: string[]) {
@@ -71,7 +74,8 @@ describe('制約（04 6章）', () => {
     const ps = await addPlayers('a', 'b', 'c');
     await addMatch('k1', ps.map((p) => p.id));
     const first = ps[0]?.id as number;
-    expect(await pgErrorCode(db.delete(players).where(eq(players.id, first)))).toBe(RESTRICT);
+    expect(RESTRICT_CODES).toContain(await pgErrorCode(db.delete(players).where(eq(players.id, first))));
+    expect((await db.select().from(players).where(eq(players.id, first))).length).toBe(1);
   });
 
   test('対戦を消すと参加結果も消える（K-4）', async () => {
