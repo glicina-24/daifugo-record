@@ -60,17 +60,19 @@ export function MatchEditorPage() {
           api.get<PlayersResponse>('/api/players'),
           api.get<PointRulesResponse>('/api/point-rules'),
         ]);
+        // 元の対戦（編集・続けて記録）も読み終えてから一度に表示する。
+        // 先に表示すると、参加者0人の画面を一瞬操作できてしまう
+        const sourceId = editId ?? (fromId !== null ? Number(fromId) : null);
+        const source =
+          sourceId !== null && Number.isInteger(sourceId)
+            ? (await api.get<{ match: MatchView }>(`/api/matches/${sourceId}`)).match
+            : null;
         if (cancelled) return;
+        if (source && editId !== null) startFrom(source);
+        else if (source) setSelected(source.results.map((r) => r.playerId));
         setPlayers(p.players);
         setLastMatchPlayerIds(p.lastMatchPlayerIds);
         setPointRules(rules.pointRules);
-        const sourceId = editId ?? (fromId !== null ? Number(fromId) : null);
-        if (sourceId !== null && Number.isInteger(sourceId)) {
-          const { match } = await api.get<{ match: MatchView }>(`/api/matches/${sourceId}`);
-          if (cancelled) return;
-          if (editId !== null) startFrom(match);
-          else setSelected(match.results.map((r) => r.playerId));
-        }
       } catch (e) {
         if (!(e instanceof ApiRequestError)) throw e;
         if (!cancelled) setLoadError(e);

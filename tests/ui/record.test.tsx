@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { addMatch, addPlayers } from '../helpers/fixtures';
 import { type Ui, setupUi } from '../helpers/renderApp';
 import type { TestClient } from '../helpers/testApp';
@@ -174,5 +174,19 @@ describe('対戦詳細（SC-04）', () => {
     expect(await screen.findByText('選択中 3人')).toBeTruthy();
     expect((screen.getByRole('checkbox', { name: 'えみ' }) as HTMLInputElement).checked).toBe(true);
     expect((screen.getByRole('checkbox', { name: 'あきら' }) as HTMLInputElement).checked).toBe(false);
+  });
+});
+
+describe('読み込みが遅いとき', () => {
+  test('編集画面は対戦を読み終えるまで表示しない（参加者0人の画面を操作させない）', async () => {
+    const m = await addMatch(api, ids.slice(0, 3), [1, 2, 3], new Date(Date.now() - 60_000));
+    const orig = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === `/api/matches/${m.id}`) await new Promise((r) => setTimeout(r, 500));
+      return orig(input, init);
+    });
+    const { user } = ui.open(`/matches/${m.id}/edit`);
+    await user.click(await screen.findByRole('button', { name: '次へ' }));
+    expect(await screen.findByText('上がった順にタップ')).toBeTruthy();
   });
 });
